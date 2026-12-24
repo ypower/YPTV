@@ -1,0 +1,54 @@
+name: Build Android TV APK (Fire TV)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  direct_build:
+    name: Build Slim Fire TV APK
+    runs-on: ubuntu-latest
+    env:
+      EXPO_PUBLIC_API_BASE_URL: ${{ secrets.API_BASE_URL }}
+      EXPO_PUBLIC_USERNAME: ${{ secrets.TV_USERNAME }}
+      EXPO_PUBLIC_PASSWORD: ${{ secrets.TV_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+          cache: "yarn"
+
+      - run: yarn install --frozen-lockfile
+
+      - id: package-version
+        run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "zulu"
+          java-version: "17"
+
+      - name: Prebuild TV App
+        run: NODE_ENV=production EXPO_TV=1 yarn prebuild
+
+      - name: Build single slim ARM APK (v7a + v8a)
+        run: |
+          mkdir -p artifacts
+          cd android
+          ./gradlew assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a
+          cp app/build/outputs/apk/release/app-release.apk ../artifacts/YPTV.${{ steps.package-version.outputs.version }}.apk
+          ls -lh ../artifacts/
+
+      - name: Upload APK to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.package-version.outputs.version }}
+          name: YPTV Release v${{ steps.package-version.outputs.version }}
+          body: Slim ARM Fire TV build (armeabi-v7a + arm64-v8a, useLegacyPackaging + ProGuard + ShrinkResources).
+          files: artifacts/YPTV.${{ steps.package-version.outputs.version }}.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
